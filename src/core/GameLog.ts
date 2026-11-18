@@ -3,7 +3,7 @@ import * as path from "path";
 import { Logger } from "../utils/Logger";
 import { PlayerStats, RecentGame } from "../types/index";
 
-interface PerPlayerStats {
+export interface PerPlayerStats {
 	eliminations: number;
 	eliminated: number;
 	oneEighties: number;
@@ -12,7 +12,7 @@ interface PerPlayerStats {
 	busts: number;
 }
 
-interface GameRecord {
+export interface GameRecord {
 	id: string;
 	timestamp: number;
 	date: string;
@@ -51,16 +51,17 @@ export class GameLog {
 	}
 
 	// Called when API::GAME::GAME_ENDED_STATISTICS arrives via WS proxy.
-	recordGame(payload: any): void {
+	// Returns the stored record, or null when the game was not recorded.
+	recordGame(payload: any): GameRecord | null {
 		const game = payload?.game ?? payload;
 		if (!game?._id) {
 			this.logger.warn("GameLog: GAME_ENDED_STATISTICS without game id — not recorded");
-			return;
+			return null;
 		}
 		if (game.isAborted) {
 			this.logger.info(`GameLog: game ${game._id} was aborted — not recorded`);
 			this.liveBusts = {};
-			return;
+			return null;
 		}
 
 		const scoliaId: string = game._id;
@@ -123,6 +124,7 @@ export class GameLog {
 			`GameLog: recorded ${record.gameMode ?? "game"} (${players.join(", ")}), winner: ${winner ?? "none"}, scoliaId: ${scoliaId} (${this.records.length} records total)`,
 		);
 		this.save();
+		return record;
 	}
 
 	// Returns aggregated stats for the given VIP players.

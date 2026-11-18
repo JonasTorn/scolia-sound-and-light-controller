@@ -3,6 +3,8 @@ dist/
 *.log
 data/throw-history.json
 data/game-log.json
+data/game-outbox/
+data/game-archive/
 data/scolia-cookies.json
 scolia-cookies.json
 throw-history.json

@@ -13,6 +13,7 @@ import { KNXController } from "./controllers/KNXController";
 import { PlaywrightController } from "./controllers/PlaywrightController";
 import { SlackController, markRestart, consumeRestartFlag } from "./controllers/SlackController";
 import { WebsitePublisher } from "./controllers/WebsitePublisher";
+import { GamePublisher } from "./controllers/GamePublisher";
 import {
 	ScoliaThrowPayload,
 	FullConfig,
@@ -38,6 +39,7 @@ export class Application {
 	private historyStore: HistoryStore | null = null;
 	private slackController: SlackController;
 	private websitePublisher: WebsitePublisher;
+	private gamePublisher: GamePublisher;
 	private scoreboardShowing = false;
 	private running = false;
 
@@ -63,6 +65,9 @@ export class Application {
 
 		// Website publisher — disabled/unconfigured becomes a no-op
 		this.websitePublisher = new WebsitePublisher(this.config.scoreboard?.website, this.logger);
+
+		// Game push — queues every finished game with full dart data for the stats receiver
+		this.gamePublisher = new GamePublisher(this.config.gamePush, this.logger);
 
 		// Initialize game state with persistence
 		this.gameState = new GameState();
@@ -133,7 +138,8 @@ export class Application {
 		});
 
 		this.playwrightController.on("game-ended-stats", (payload: any) => {
-			this.gameLog?.recordGame(payload);
+			const record = this.gameLog?.recordGame(payload);
+			if (record) this.gamePublisher.enqueue(record, payload);
 			if (this.config.scoreboard?.enabled) {
 				this.pushStatsToScoreboard();
 			}
@@ -189,6 +195,7 @@ export class Application {
 			this.logger.info("========================================");
 
 			this.running = true;
+			this.gamePublisher.start();
 
 			// 1. Connect to LightShark
 			if (this.config.lightshark.enabled) {
@@ -481,6 +488,7 @@ export class Application {
 		await this.slackController.stop();
 		this.scoreboardServer?.stop();
 		this.websitePublisher.stop();
+		this.gamePublisher.stop();
 		this.lightsharkController.close();
 		this.soundController.close();
 		this.logger.info("Shutdown complete");

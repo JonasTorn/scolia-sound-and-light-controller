@@ -161,6 +161,12 @@
     "discoverStats": true,
     "_comment_discoverStats": "Log all /history API responses at info level — enable once to discover Scolia field names, then remove"
   },
+  "gamePush": {
+    "enabled": true,
+    "_comment": "Queue every finished game (full Scolia payload + summary) in data/game-outbox/ and push it to the stats receiver (Digiwise intern app). Put url + token in config.secrets.json under gamePush — without them games are only queued.",
+    "timeoutMs": 15000,
+    "retryIntervalMs": 300000
+  },
   "notifications": {
     "enabled": false,
     "slackWebhookUrl": "",

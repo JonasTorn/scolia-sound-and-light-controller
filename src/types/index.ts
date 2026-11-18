@@ -224,6 +224,14 @@ export interface WebsitePublishConfig {
 	debounceMs?: number;      // collapse bursts of updates (default 5000)
 }
 
+export interface GamePushConfig {
+	enabled: boolean;         // queue every finished game in data/game-outbox/
+	url?: string;             // receiver endpoint (keep in config.secrets.json) — no url/token = queue only
+	token?: string;           // shared secret sent as X-Dart-Token (keep in config.secrets.json)
+	timeoutMs?: number;       // abort a request after this many ms (default 15000)
+	retryIntervalMs?: number; // how often to retry queued games (default 300000)
+}
+
 export interface NotificationsConfig {
 	enabled: boolean;
 	slackWebhookUrl?: string;
@@ -245,6 +253,7 @@ export interface FullConfig {
 	logging: LoggingConfig;
 	notifications?: NotificationsConfig;
 	scoreboard?: ScoreboardConfig;
+	gamePush?: GamePushConfig;
 	players?: Record<string, Record<string, SoundEntry>>; // known players + optional per-player throw-sound overrides
 	executors?: Record<string, LightSharkExecutor>;       // named executor map — reference by name in events and colorMode
 }

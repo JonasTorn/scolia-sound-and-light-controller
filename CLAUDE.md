@@ -596,6 +596,34 @@ npm start
 npm run simulate
 ```
 
+## Game push (stats to Digiwise intern app)
+
+`src/controllers/GamePublisher.ts` writes every finished (non-aborted) game to `data/game-archive/` (permanent local copy, never deleted) and queues it in `data/game-outbox/`, then POSTs it to the receiver, one game at a time, oldest first. Config: `gamePush` in `config.json`; `url` + `token` go in `config.secrets.json` under `gamePush` (without them games are only queued, nothing is lost). Retries every `retryIntervalMs` (default 5 min) and at startup. Replies 400/413/415/422 move the file to `data/game-outbox/rejected/`; anything else (401, 404, 5xx, network) is retried.
+
+Request contract (receiver must upsert on `scoliaId` — the same game can arrive twice):
+
+```
+POST <gamePush.url>
+Content-Type: application/json
+X-Dart-Token: <gamePush.token>
+
+{
+  "format": "scolia-dart-game/1",
+  "scoliaId": "6a9015d100253e38d2b782cf",
+  "queuedAt": "2026-11-17T20:15:00.000Z",
+  "summary": {
+    "startTime": "2026-11-17T19:47:45.521Z",
+    "gameMode": "X01",
+    "players": ["Sony", "Groggen", "Laser"],      // guests appear as "Guest 1", ...
+    "winner": "Groggen",                           // null if unknown
+    "perPlayer": { "<nick>": { "eliminations", "eliminated", "oneEighties", "hundredPlus", "highestRound", "busts" } }
+  },
+  "payload": { ... }   // raw API::GAME::GAME_ENDED_STATISTICS payload, untouched (game.history.sets[].legs[].rounds[] = every dart)
+}
+```
+
+`busts` exists only in `summary` (Scolia doesn't report busts; counted live from the DOM). Any 2xx = accepted.
+
 ## Scoreboard (viewing from Mac)
 
 The scoreboard runs on the remote PC at port 3456. To view it on your Mac, run `npm run scoreboard` — it opens an SSH tunnel in the background (reusing one if it's already up) and opens the browser. Close the tunnel with `pkill -f "3456:127.0.0.1:3456"`.
