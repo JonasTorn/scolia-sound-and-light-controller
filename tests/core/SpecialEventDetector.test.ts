@@ -440,3 +440,70 @@ describe("SpecialEventDetector — total / remaining score", () => {
 		expect(detector.detect(history, dart(40, { remainingScore: 69 }), null, "X01")).toBeNull();
 	});
 });
+
+// Runs against the real events.config.ts: the exact-number events must win over the generic
+// over_100 / under_10 events that match the same turn.
+describe("SpecialEventDetector — exact numbers in the live config", () => {
+	// eslint-disable-next-line @typescript-eslint/no-var-requires
+	const detector = new SpecialEventDetector(undefined, require("../../config.json").executors);
+
+	const dart = (segment: number, multiplier: number, extra: Partial<GameThrow> = {}): GameThrow => ({
+		points: segment * multiplier,
+		segment,
+		multiplier,
+		timestamp: Date.now(),
+		playedEvents: {},
+		...extra,
+	});
+	const miss = (extra: Partial<GameThrow> = {}) => dart(0, 1, extra);
+
+	it.each([
+		["sum=111", [dart(20, 3), dart(17, 3)], miss()],
+		["sum=112", [dart(20, 3), dart(12, 3)], dart(16, 1)],
+		["sum=123", [dart(20, 3), dart(20, 3)], dart(3, 1)],
+	])("fires %s instead of over_100", (name, history, current) => {
+		expect(detector.detect(history, current)?.name).toBe(name);
+	});
+
+	it("still fires over_100 for other sums over 100", () => {
+		expect(detector.detect([dart(20, 3), dart(12, 3)], dart(17, 1))?.name).toBe("over_100");
+	});
+
+	it.each([111, 112, 123])("fires total=%i in Elimination only", (total) => {
+		const history = [dart(20, 1), dart(20, 1)];
+		const current = dart(12, 1, { playerScore: total });
+		expect(detector.detect(history, current, null, "Elimination")?.name).toBe(`total=${total}`);
+		expect(detector.detect(history, current, null, "X01")).toBeNull();
+	});
+
+	it.each([111, 112, 123, 300, 321, 404, 420])("fires remaining=%i instead of over_100", (left) => {
+		// 60 + 20 + 20 = 100 scored this turn
+		const history = [dart(20, 3, { remainingScore: left + 40 }), dart(20, 1, { remainingScore: left + 20 })];
+		const current = dart(20, 1, { remainingScore: left });
+		expect(detector.detect(history, current, null, "X01")?.name).toBe(`remaining=${left}`);
+		expect(detector.detect(history, current, null, "Elimination")?.name).toBe("over_100");
+	});
+
+	it.each([
+		[500, 501],
+		[300, 301],
+	])("fires remaining=%i instead of under_10 after a single 1 from %i", (left) => {
+		const history = [dart(1, 1, { remainingScore: left }), miss({ remainingScore: left })];
+		expect(detector.detect(history, miss({ remainingScore: left }), null, "X01")?.name).toBe(`remaining=${left}`);
+	});
+
+	it("lets 180 win over remaining=321", () => {
+		const history = [dart(20, 3, { remainingScore: 441 }), dart(20, 3, { remainingScore: 381 })];
+		expect(detector.detect(history, dart(20, 3, { remainingScore: 321 }), null, "X01")?.name).toBe("180");
+	});
+
+	it("carries the overlay over to remaining=420 and remaining=300", () => {
+		const overlayOf = (left: number) => {
+			const history = [dart(20, 3, { remainingScore: left + 40 }), dart(20, 1, { remainingScore: left + 20 })];
+			const event = detector.detect(history, dart(20, 1, { remainingScore: left }), null, "X01");
+			return (event?.effects.find((e) => e.type === "overlay") as any)?.file;
+		};
+		expect(overlayOf(420)).toBe("overlays/420.gif");
+		expect(overlayOf(300)).toBe("overlays/300_kick.gif");
+	});
+});
