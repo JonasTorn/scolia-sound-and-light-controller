@@ -47,23 +47,19 @@ export class HistoryStore {
 		return this.data ? new Date(this.data.fetchedAt).getTime() : 0;
 	}
 
-	getPlayerStats(vipPlayers: string[], vipMinPlayers: number, seasonStartDate: string): PlayerStats[] {
+	// Stats from exported games that started in [fromMs, toMs), e.g. one season.
+	getPlayerStats(vipPlayers: string[], vipMinPlayers: number, fromMs = 0, toMs = Infinity): PlayerStats[] {
 		if (!this.data) return this.emptyStats(vipPlayers);
 
-		const seasonStart = new Date(seasonStartDate).getTime();
-
 		const qualifying = this.data.games.filter((g) => {
-			if (new Date(g.startTime).getTime() < seasonStart) return false;
+			const t = new Date(g.startTime).getTime();
+			if (t < fromMs || t >= toMs) return false;
 			return (
 				g.players.every((p) => vipPlayers.includes(p)) &&
 				g.players.length >= vipMinPlayers
 			);
 		});
 
-		this.logger.info(
-			`HistoryStore: ${qualifying.length}/${this.data.games.length} games qualify ` +
-			`(≥${vipMinPlayers} VIP players, since ${seasonStartDate})`,
-		);
 
 		return vipPlayers.map((nick) => {
 			const myGames = qualifying.filter((g) => g.players.includes(nick));

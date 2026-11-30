@@ -156,8 +156,11 @@
     "_comment_startupDelayMs": "ms after app starts before showing scoreboard if no game detected",
     "vipMinPlayers": 3,
     "_comment_vipMinPlayers": "Min number of registered players required in a game for it to count in stats",
-    "seasonStartDate": "2026-08-10",
-    "_comment_seasonStartDate": "Only count games on or after this date (ISO format). Update each season.",
+    "seasons": [
+      { "name": "2026", "start": "2026-08-10" },
+      { "name": "2027", "start": "2027-01-01" }
+    ],
+    "_comment_seasons": "Each season runs from its start date (local midnight) until the next one starts. Add next year's season ahead of time; the scoreboard switches by itself. Older seasons: /api/stats?season=2026, list: /api/seasons",
     "discoverStats": true,
     "_comment_discoverStats": "Log all /history API responses at info level — enable once to discover Scolia field names, then remove"
   },

@@ -203,6 +203,11 @@ export interface RecentGame {
 	winner: string;
 }
 
+export interface SeasonConfig {
+	name: string;             // shown and used in ?season=, e.g. "2027"
+	start: string;            // first day of the season, "YYYY-MM-DD" (local time)
+}
+
 export interface ScoreboardConfig {
 	enabled: boolean;
 	port?: number;            // HTTP port for scoreboard server (default 3456)
@@ -211,7 +216,8 @@ export interface ScoreboardConfig {
 	startupDelayMs?: number;  // ms after startup before showing scoreboard if no game (default 5000)
 	players?: string[];       // explicit player list — defaults to keys of config.players
 	vipMinPlayers?: number;   // min VIP players required in a game for it to count (default 3)
-	seasonStartDate?: string; // only count games on or after this date (ISO, e.g. "2026-08-10")
+	seasons?: SeasonConfig[];  // seasons, each runs until the next one starts — see src/core/Seasons.ts
+	seasonStartDate?: string; // older single-season setting, used only when seasons is missing
 	discoverStats?: boolean;  // log /history API responses for endpoint discovery
 	website?: WebsitePublishConfig; // push stats to the public website
 }

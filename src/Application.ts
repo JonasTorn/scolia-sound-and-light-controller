@@ -4,7 +4,8 @@ import { Logger, LoggerConfig } from "./utils/Logger";
 import { ConfigManager } from "./core/ConfigManager";
 import { GameState } from "./core/GameState";
 import { EventOrchestrator } from "./core/EventOrchestrator";
-import { ScoreboardServer } from "./core/ScoreboardServer";
+import { ScoreboardServer, SeasonStats } from "./core/ScoreboardServer";
+import { resolveSeasons, currentSeason, Season } from "./core/Seasons";
 import { GameLog } from "./core/GameLog";
 import { HistoryStore } from "./core/HistoryStore";
 import { LightSharkController } from "./controllers/LightSharkController";
@@ -17,6 +18,7 @@ import { GamePublisher } from "./controllers/GamePublisher";
 import {
 	ScoliaThrowPayload,
 	FullConfig,
+	PlayerStats,
 	ScoliaThrowPayload as ScoliaPayload,
 } from "./types/index";
 
@@ -415,37 +417,15 @@ export class Application {
 		const sb = this.config.scoreboard;
 		const players = sb?.players ?? Object.keys(this.config.players ?? {});
 		const vipMin = sb?.vipMinPlayers ?? 3;
-		const seasonStart = sb?.seasonStartDate ?? "2020-01-01";
 
-		let stats;
-		if (this.historyStore?.available) {
-			const historical = this.historyStore.getPlayerStats(players, vipMin, seasonStart);
-			// Only count GameLog games AFTER the history export to avoid double-counting
-			const live = this.gameLog.getPlayerStats(players, vipMin, this.historyStore.fetchedAtMs);
-			stats = players.map((nick) => {
-				const h = historical.find((s) => s.nickname === nick)!;
-				const l = live.find((s) => s.nickname === nick)!;
-				const gamesPlayed = h.gamesPlayed + l.gamesPlayed;
-				const wins = h.wins + l.wins;
-				return {
-					nickname: nick,
-					gamesPlayed,
-					wins,
-					winPct: gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0,
-					eliminations: h.eliminations + l.eliminations,
-					eliminated: h.eliminated + l.eliminated,
-					oneEighties: h.oneEighties + l.oneEighties,
-					hundredPlus: h.hundredPlus + l.hundredPlus,
-					highestRound: Math.max(h.highestRound, l.highestRound),
-					busts: l.busts,
-					highestCheckout: Math.max(h.highestCheckout, l.highestCheckout),
-				};
-			});
-		} else {
-			stats = this.gameLog.getPlayerStats(players, vipMin);
-		}
-
-		this.scoreboardServer.updateStats(stats);
+		// Every configured season, including one that hasn't started yet — the server
+		// picks the current one per request, so the switch happens at midnight on its own.
+		const seasons: SeasonStats[] = resolveSeasons(sb).map((season) => ({
+			season,
+			stats: this.seasonStats(season, players, vipMin),
+			recentGames: this.gameLog!.getRecentGames(players, vipMin, 10, season.startMs, season.endMs),
+		}));
+		this.scoreboardServer.updateSeasons(seasons);
 
 		// "Today" starts at 05:00 — sessions can run past midnight
 		const now = new Date();
@@ -454,8 +434,40 @@ export class Application {
 		if (now < cutoff) cutoff.setDate(cutoff.getDate() - 1); // before 05:00 → yesterday's 05:00
 		const todayStats = this.gameLog.getPlayerStats(players, vipMin, cutoff.getTime());
 		this.scoreboardServer.updateTodayStats(todayStats);
-		this.scoreboardServer.updateRecentGames(this.gameLog.getRecentGames(players, vipMin));
+		const current = currentSeason(resolveSeasons(sb));
+		const stats = seasons.find((s) => s.season === current)?.stats ?? [];
 		this.websitePublisher.publish(stats, todayStats);
+	}
+
+	// One season's table: exported games (before the export date) + GameLog games
+	// after it, both limited to the season's dates.
+	private seasonStats(season: Season, players: string[], vipMin: number): PlayerStats[] {
+		const gameLog = this.gameLog!;
+		if (!this.historyStore?.available) return gameLog.getPlayerStats(players, vipMin, season.startMs, season.endMs);
+
+		const historical = this.historyStore.getPlayerStats(players, vipMin, season.startMs, season.endMs);
+		// GameLog only after the export, so games in both sources aren't counted twice
+		const liveFrom = Math.max(season.startMs, this.historyStore.fetchedAtMs + 1);
+		const live = gameLog.getPlayerStats(players, vipMin, liveFrom, season.endMs);
+		return players.map((nick) => {
+			const h = historical.find((s) => s.nickname === nick)!;
+			const l = live.find((s) => s.nickname === nick)!;
+			const gamesPlayed = h.gamesPlayed + l.gamesPlayed;
+			const wins = h.wins + l.wins;
+			return {
+				nickname: nick,
+				gamesPlayed,
+				wins,
+				winPct: gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0,
+				eliminations: h.eliminations + l.eliminations,
+				eliminated: h.eliminated + l.eliminated,
+				oneEighties: h.oneEighties + l.oneEighties,
+				hundredPlus: h.hundredPlus + l.hundredPlus,
+				highestRound: Math.max(h.highestRound, l.highestRound),
+				busts: l.busts,
+				highestCheckout: Math.max(h.highestCheckout, l.highestCheckout),
+			};
+		});
 	}
 
 	private async handlePlayerEliminated(playerName?: string, score?: number): Promise<void> {

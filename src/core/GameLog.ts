@@ -23,7 +23,8 @@ export interface GameRecord {
 	perPlayer: Record<string, PerPlayerStats>;
 }
 
-const MAX_RECORDS = 1000;
+// Older seasons stay viewable, so records are kept for years (~300 bytes per game).
+const MAX_RECORDS = 50000;
 const SAVE_PATH = path.resolve(__dirname, "..", "..", "data", "game-log.json");
 
 // Game records are built entirely from Scolia's GAME_ENDED_STATISTICS payload —
@@ -127,30 +128,29 @@ export class GameLog {
 		return record;
 	}
 
-	// Returns aggregated stats for the given VIP players.
-	// Only games with >= vipMinPlayers VIP participants count.
-	// afterMs: if > 0, only count games that started AFTER this timestamp (to avoid
-	// double-counting with HistoryStore when a history export has been loaded).
-	private qualifyingRecords(vipPlayers: string[], vipMinPlayers: number, afterMs = 0): GameRecord[] {
+	// Games that count: a winner, only VIP players, at least vipMinPlayers of them,
+	// started in [fromMs, toMs) — a season, "today", or the part after a history export.
+	private qualifyingRecords(vipPlayers: string[], vipMinPlayers: number, fromMs = 0, toMs = Infinity): GameRecord[] {
 		return this.records.filter(
 			(r) =>
 				r.winner !== null &&
 				r.players.every((p) => vipPlayers.includes(p)) &&
 				r.players.length >= vipMinPlayers &&
-				(afterMs === 0 || r.timestamp > afterMs),
+				r.timestamp >= fromMs &&
+				r.timestamp < toMs,
 		);
 	}
 
 	// Latest qualifying games, oldest first — feeds the scoreboard's "10 senaste" chart
-	getRecentGames(vipPlayers: string[], vipMinPlayers: number, limit = 10): RecentGame[] {
-		return this.qualifyingRecords(vipPlayers, vipMinPlayers)
+	getRecentGames(vipPlayers: string[], vipMinPlayers: number, limit = 10, fromMs = 0, toMs = Infinity): RecentGame[] {
+		return this.qualifyingRecords(vipPlayers, vipMinPlayers, fromMs, toMs)
 			.sort((a, b) => a.timestamp - b.timestamp)
 			.slice(-limit)
 			.map((r) => ({ timestamp: r.timestamp, players: r.players, winner: r.winner as string }));
 	}
 
-	getPlayerStats(vipPlayers: string[], vipMinPlayers: number, afterMs = 0): PlayerStats[] {
-		const qualifying = this.qualifyingRecords(vipPlayers, vipMinPlayers, afterMs);
+	getPlayerStats(vipPlayers: string[], vipMinPlayers: number, fromMs = 0, toMs = Infinity): PlayerStats[] {
+		const qualifying = this.qualifyingRecords(vipPlayers, vipMinPlayers, fromMs, toMs);
 		return vipPlayers.map((nick) => {
 			const myGames = qualifying.filter((r) => r.players.includes(nick));
 			const wins = myGames.filter((r) => r.winner === nick).length;

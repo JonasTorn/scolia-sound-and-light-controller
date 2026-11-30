@@ -13,6 +13,7 @@ function statsPayload(opts: {
 	winner: string;
 	guests?: number;
 	isAborted?: boolean;
+	startTime?: string;
 	rounds?: { player: string; sectors: string[] }[];
 }): any {
 	const idOf = (nick: string) => `id-${nick}`;
@@ -22,7 +23,7 @@ function statsPayload(opts: {
 			_id: opts.id ?? "game-1",
 			isAborted: opts.isAborted ?? false,
 			type: "Elimination",
-			startTime: "2026-10-01T11:00:20.625Z",
+			startTime: opts.startTime ?? "2026-10-01T11:00:20.625Z",
 			participants: opts.players.map((p) => ({ _id: idOf(p), nickname: p })),
 			playerNumber: total,
 			configuration: { playerNr: total },
@@ -76,6 +77,18 @@ describe("GameLog", () => {
 		log.recordGame(statsPayload({ id: "guest", players, guests: 1, winner: "Laser" }));
 
 		expect(log.getRecentGames(VIPS, 3, 2).map((g) => g.winner)).toEqual(["T10", "Sony"]);
+	});
+
+	it("limits stats and recent games to a date range, e.g. one season", () => {
+		const players = ["Laser", "T10", "Sony"];
+		log.recordGame(statsPayload({ id: "old", players, winner: "Laser", startTime: "2026-12-31T22:30:00.000Z" }));
+		log.recordGame(statsPayload({ id: "new", players, winner: "Sony", startTime: "2027-01-01T09:00:00.000Z" }));
+		const newYear = Date.parse("2026-12-31T23:00:00.000Z"); // 2027-01-01 00:00 Swedish time
+
+		const wins = (from: number, to?: number) => log.getPlayerStats(VIPS, 3, from, to).map((s) => [s.nickname, s.wins]).filter(([, w]) => w);
+		expect(wins(0, newYear)).toEqual([["Laser", 1]]);
+		expect(wins(newYear)).toEqual([["Sony", 1]]);
+		expect(log.getRecentGames(VIPS, 3, 10, newYear).map((g) => g.winner)).toEqual(["Sony"]);
 	});
 
 	it("excludes games with fewer than vipMinPlayers", () => {

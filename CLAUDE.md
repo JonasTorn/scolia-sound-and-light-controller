@@ -103,7 +103,7 @@ KNX IP-gateway ──extern länk──→ LightShark (KNX allOff/allOn påverka
 ### src/core/HistoryStore.ts (Historical Scolia data)
 
 - Reads `data/scolia-history.json` (one-time export from Scolia API)
-- Filters by `seasonStartDate` and `vipMinPlayers`
+- Filters by date range (one season) and `vipMinPlayers`
 - Provides `PlayerStats[]` for games before the export date
 - Optional — app falls back to GameLog-only if file not present
 
@@ -731,6 +731,15 @@ Currently `gameEventsConfig` and `specialEventsConfig` are separate objects with
 - **HistoryStore** reads `data/scolia-history.json` — a one-time export from Scolia's API via `scripts/export-scolia-history.js` (browser console paste-in script, run while logged into game.scoliadarts.com as Laser)
 - **GameLog** tracks all future games live from WebSocket/DOM events
 - Scoreboard merges both sources — HistoryStore for historical wins/180s, GameLog for live eliminations/busts and new games after export date
-- Re-run the export script at the start of each new season and drop the new `scolia-history.json` into `data/`
+- The export is only needed for games before GameLog existed (2026-08-10 – 2026-08-27). New seasons need no export — GameLog has every game since, kept for years (cap 50 000 records).
+
+### Seasons
+
+`scoreboard.seasons` in `config.json` lists seasons as `{ "name", "start": "YYYY-MM-DD" }`. Each runs from local midnight on its start date until the next season starts (`src/core/Seasons.ts`). A new season starts every New Year; add the next year's entry ahead of time and the scoreboard switches by itself at midnight (the current season is picked per request). The table and "10 senaste" are per season; "Today" ignores seasons.
+
+- `GET /api/seasons` — all seasons, oldest first, with `current` and `started`
+- `GET /api/stats?season=2026` / `GET /api/games/recent?season=2026` — an older season (no `season` = current; unknown name = 404)
+
+The scoreboard page doesn't have a season picker yet; it always shows the current season. A picker only needs `/api/seasons` plus `?season=` on its two fetches.
 - Scolia REST API (`/api/games`, `/api/games/{id}`) only returns the logged-in user's games — not board-wide. Use Laser's account (plays every game) for the export.
 - `GET /api/games` caps at 10 results per page. `startDate` param is an upper bound, not lower bound — don't use it for season filtering; filter in HistoryStore instead.
