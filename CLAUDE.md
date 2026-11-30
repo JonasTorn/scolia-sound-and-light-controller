@@ -622,7 +622,9 @@ X-Dart-Token: <gamePush.token>
 }
 ```
 
-`busts` exists only in `summary` (Scolia doesn't report busts; counted live from the DOM). Any 2xx = accepted.
+`busts` exists only in `summary` (Scolia doesn't report busts; counted live from the DOM). Any 2xx = accepted. Redirects are not followed (`redirect: "manual"`): a 3xx is logged and retried, since following it would turn the POST into a GET whose 200 would drop the game unsaved.
+
+**Older games (backfill, one-time):** games from before `data/game-archive/` existed (2026-08-10 – 2026-11-17) have no darts. `npm run backfill-games` (on MadrixPC, after `npm run build`; add `-- --dry-run` to only count) queues them in `data/game-outbox/` with `summary` only — no `payload` — and `summary.source` set to `"scolia-history"` or `"game-log"`. It picks the same games as the scoreboard: all of `data/scolia-history.json` plus `data/game-log.json` games after the export's `fetchedAt`, minus games already in the archive. History-export games have no `busts`. Game-log records from before 2026-10-01 have no `scoliaId`; their own `id` is sent as `scoliaId`. The running app sends the queue on its next retry or restart.
 
 ## Scoreboard (viewing from Mac)
 

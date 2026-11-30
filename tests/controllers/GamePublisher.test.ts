@@ -113,4 +113,34 @@ describe("GamePublisher", () => {
 		await Promise.all([sender.flush(), sender.flush()]);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
+	it("does not follow redirects and keeps the game queued when redirected", async () => {
+		fetchMock.mockResolvedValueOnce({ ok: false, status: 301, headers: { get: () => "https://elsewhere.test/" } });
+		const pub = new GamePublisher(config, logger, dir, archive);
+		pub.enqueue(record("g1"), payload("g1"));
+		expect(await pub.flush()).toBe(0);
+		expect(fetchMock.mock.calls[0][1].redirect).toBe("manual");
+		expect(queued()).toHaveLength(1);
+		expect(fs.existsSync(path.join(dir, "rejected"))).toBe(false);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("redirected (301"));
+	});
+
+	it("queues a game without darts: no payload, not archived, not sent until flushed", async () => {
+		const pub = new GamePublisher(config, logger, dir, archive);
+		const summary: any = { startTime: "2026-08-10T11:21:42.821Z", gameMode: "Elimination", players: ["Laser"], winner: "Laser", perPlayer: {}, source: "scolia-history" };
+		expect(pub.queueWithoutDarts("old1", 1786360902821, summary)).toBe(true);
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(fs.readdirSync(archive)).toHaveLength(0);
+		expect(queued()).toEqual(["1786360902821-old1.json"]);
+
+		await pub.flush();
+		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(body).toMatchObject({ format: GAME_FORMAT, scoliaId: "old1", summary });
+		expect(body).not.toHaveProperty("payload");
+	});
+
+	it("queues nothing without darts when disabled", () => {
+		const pub = new GamePublisher({ enabled: false }, logger, dir, archive);
+		expect(pub.queueWithoutDarts("old1", 1, {} as any)).toBe(false);
+		expect(queued()).toHaveLength(0);
+	});
 });

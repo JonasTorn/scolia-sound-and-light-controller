@@ -2,11 +2,20 @@ import * as fs from "fs";
 import * as path from "path";
 import { Logger } from "../utils/Logger";
 import { GamePushConfig } from "../types/index";
-import { GameRecord } from "../core/GameLog";
+import { GameRecord, PerPlayerStats } from "../core/GameLog";
 
 const OUTBOX_DIR = path.resolve(__dirname, "..", "..", "data", "game-outbox");
 const ARCHIVE_DIR = path.resolve(__dirname, "..", "..", "data", "game-archive");
 export const GAME_FORMAT = "scolia-dart-game/1";
+
+export interface GameSummary {
+	startTime: string;
+	gameMode: string | null;
+	players: string[];
+	winner: string | null;
+	perPlayer: Record<string, Partial<PerPlayerStats>>;
+	source?: "scolia-history" | "game-log"; // set on backfilled games, which have no darts
+}
 
 // Replies that will never succeed on retry — the game is parked in rejected/
 // instead of blocking the queue. Everything else (401, 404, 5xx, network) is
@@ -55,29 +64,35 @@ export class GamePublisher {
 
 	enqueue(record: GameRecord, payload: any): void {
 		if (!this.enabled) return;
-		const body = {
-			format: GAME_FORMAT,
-			scoliaId: record.id,
-			queuedAt: new Date().toISOString(),
-			summary: {
-				startTime: new Date(record.timestamp).toISOString(),
-				gameMode: record.gameMode,
-				players: record.players,
-				winner: record.winner,
-				perPlayer: record.perPlayer,
-			},
-			payload,
+		const summary: GameSummary = {
+			startTime: new Date(record.timestamp).toISOString(),
+			gameMode: record.gameMode,
+			players: record.players,
+			winner: record.winner,
+			perPlayer: record.perPlayer,
 		};
-		// Timestamp prefix keeps files in play order; same game twice overwrites
-		const name = `${record.timestamp}-${record.id.replace(/[^\w-]/g, "")}.json`;
-		const json = JSON.stringify(body);
-		const archived = this.writeAtomic(this.archiveDir, name, json);
-		if (!archived) this.logger.warn(`GamePush: failed to archive game ${record.id}`);
+		const { name, json } = this.build(record.id, record.timestamp, summary, payload);
+		if (!this.writeAtomic(this.archiveDir, name, json)) this.logger.warn(`GamePush: failed to archive game ${record.id}`);
 		if (!this.writeAtomic(this.outboxDir, name, json)) {
 			this.logger.warn(`GamePush: failed to queue game ${record.id}`);
 			return;
 		}
 		this.flush();
+	}
+
+	// Queues an older game that only has a summary (no darts), for the one-time
+	// backfill. Not archived — the archive is the local copy of games with darts.
+	// Not flushed here: the running app sends it on its next retry or restart.
+	queueWithoutDarts(scoliaId: string, timestamp: number, summary: GameSummary): boolean {
+		if (!this.enabled) return false;
+		const { name, json } = this.build(scoliaId, timestamp, summary);
+		return this.writeAtomic(this.outboxDir, name, json);
+	}
+
+	private build(scoliaId: string, timestamp: number, summary: GameSummary, payload?: any): { name: string; json: string } {
+		const body = { format: GAME_FORMAT, scoliaId, queuedAt: new Date().toISOString(), summary, ...(payload ? { payload } : {}) };
+		// Timestamp prefix keeps files in play order; same game twice overwrites
+		return { name: `${timestamp}-${scoliaId.replace(/[^\w-]/g, "")}.json`, json: JSON.stringify(body) };
 	}
 
 	// Sends queued games oldest first and stops at the first retryable failure.
@@ -142,6 +157,9 @@ export class GamePublisher {
 				headers: { "Content-Type": "application/json", "X-Dart-Token": this.token },
 				body,
 				signal: controller.signal,
+				// A redirect would turn the POST into a GET, and a 200 from that page would
+				// drop the game from the queue unsaved. Treat it as a failure and retry instead.
+				redirect: "manual",
 			});
 			if (res.ok) {
 				fs.unlinkSync(filePath);
@@ -153,6 +171,10 @@ export class GamePublisher {
 				fs.renameSync(filePath, path.join(this.outboxDir, "rejected", file));
 				this.logger.warn(`GamePush: ${file} rejected (${res.status}) — moved to data/game-outbox/rejected/`);
 				return "rejected";
+			}
+			if (res.status >= 300 && res.status < 400) {
+				this.logger.warn(`GamePush: receiver redirected (${res.status} → ${res.headers?.get("location")}) — check gamePush.url, retrying later`);
+				return "retry";
 			}
 			this.logger.warn(`GamePush: receiver replied ${res.status} — retrying later`);
 			return "retry";

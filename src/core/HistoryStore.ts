@@ -3,7 +3,7 @@ import * as path from "path";
 import { Logger } from "../utils/Logger";
 import { PlayerStats } from "../types/index";
 
-interface HistoryPerPlayer {
+export interface HistoryPerPlayer {
 	won: boolean;
 	oneEighties: number;
 	highestCheckout: number;
@@ -13,7 +13,7 @@ interface HistoryPerPlayer {
 	highestRound: number;
 }
 
-interface HistoryGame {
+export interface HistoryGame {
 	_id: string;
 	type: string;
 	startTime: string;
@@ -21,7 +21,7 @@ interface HistoryGame {
 	perPlayer: Record<string, HistoryPerPlayer>;
 }
 
-interface HistoryFile {
+export interface HistoryFile {
 	fetchedAt: string;
 	boardId: string;
 	boardName: string;
