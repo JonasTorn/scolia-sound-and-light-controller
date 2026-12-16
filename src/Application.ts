@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as WebSocket from "ws";
 import { Logger, LoggerConfig } from "./utils/Logger";
+import { throwPayloadFromMessage } from "./utils/ThrowPayload";
 import { ConfigManager } from "./core/ConfigManager";
 import { GameState } from "./core/GameState";
 import { EventOrchestrator } from "./core/EventOrchestrator";
@@ -342,9 +343,7 @@ export class Application {
 							this.playwrightController.showGame().catch(() => {});
 						}
 					}
-					// Social API wraps data in payload; browser WS (proxyWebSocket:true) sends it flat
-					const throwPayload = msg.payload ?? { sector: msg.sector, coordinates: msg.coordinates, bounceout: msg.bounceout };
-					this.eventOrchestrator.handleThrowDetected(throwPayload);
+					this.eventOrchestrator.handleThrowDetected(throwPayloadFromMessage(msg));
 					break;
 				}
 
